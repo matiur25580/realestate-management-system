@@ -5,6 +5,9 @@ const User = require('../models/User');
 const auth = require('../middleware/auth');
 const { logAudit } = require('../utils/audit');
 const rl = (req)=> (req.user.role||'').toLowerCase();
+const { propertyManagerFilter } = require('../utils/propertyAccess');
+const { buildPropertyListFilter } = require('../utils/propertyListing');
+
 
 const resolveUser = async (emailOrId)=>{
   if(!emailOrId || !String(emailOrId).trim()) return null;
@@ -60,16 +63,30 @@ router.put('/:id/reject', auth, async (req,res)=>{
     res.json(p);
   }catch(e){ res.status(500).json({msg:e.message}); }
 });
+// Public discovery exposes approved listings only; pending/rejected inventory stays private.
 router.get('/', async (req,res)=>{
   try{
-    const { search='', type='', city='' } = req.query;
-    let q = {};
-    if(search) q.title = { $regex: search, $options: 'i' };
-    if(type) q.type = type;
-    if(city) q.city = { $regex: city, $options: 'i' };
-    const list = await Property.find(q).sort({createdAt:-1});
-    res.json(list);
-  }catch(e){ res.status(500).json({msg:e.message}); }
+    const q = buildPropertyListFilter(req.query, 'approved');
+    const list = await Property.find(q).sort({createdAt:-1}).lean();
+    return res.json(list);
+  }catch(e){
+    if (e instanceof TypeError) return res.status(400).json({msg:e.message});
+    return res.status(500).json({msg:'Unable to load properties.'});
+  }
+});
+
+// Authenticated property managers can review all listings within their assigned scope.
+router.get('/manage', auth, async (req,res)=>{
+  try{
+    const scope = propertyManagerFilter(req.user);
+    if (scope === null) return res.status(403).json({msg:'Not allowed'});
+    const q = { ...scope, ...buildPropertyListFilter(req.query, null) };
+    const list = await Property.find(q).sort({createdAt:-1}).lean();
+    return res.json(list);
+  }catch(e){
+    if (e instanceof TypeError) return res.status(400).json({msg:e.message});
+    return res.status(500).json({msg:'Unable to load managed properties.'});
+  }
 });
 
 router.delete('/:id', auth, async (req,res)=>{
