@@ -107,9 +107,9 @@ export default function Dashboard(){
     loadMsgs();
     if(role==='admin'){ loadAudit(); try{ setAuditActions((await api.get('/audit/actions')).data||[]); }catch(e){} }
     try{
-      let url='/properties?';
+      let url=(role==='admin'||role==='agent'||role==='owner')?'/properties/manage?':'/properties?';
       if(search) url+='search='+encodeURIComponent(search)+'&';
-      if(ftype) url+='type='+ftype+'&';
+      if(ftype) url+='type='+encodeURIComponent(ftype)+'&';
       if(fcity) url+='city='+encodeURIComponent(fcity)+'&';
       const res = await api.get(url); setProps(res.data);
     }catch(e){}
